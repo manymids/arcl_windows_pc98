@@ -122,12 +122,20 @@ std::deque<RewindEntry> rewind_history;
 size_t rewind_capacity = 120;
 bool rewind_loading = false;
 
+/* NP2 renders the picture while a frame runs, so right after a state load
+ * its screen buffers still hold the old picture.  The picture is saved next
+ * to each state file and shown by arcl_screenshot until the next frame. */
+std::vector<UINT8> loaded_rgb;
+int loaded_w = 0, loaded_h = 0;
+LONG loaded_frame = -1;
+
 /* MCP mouse, merged into the host mouse by arcl_mcp_mouse_overlay(). */
 long mouse_dx = 0, mouse_dy = 0;
 bool mouse_left = false, mouse_right = false;
 
 std::basic_string<OEMCHAR> oem_path(const std::string& utf8);
 void clear_rewind_history();
+bool capture_rgb(std::vector<UINT8>& rgb, int* width, int* height);
 
 LONG frame_now() { return InterlockedCompareExchange(&frame_number, 0, 0); }
 
@@ -462,10 +470,41 @@ void read_sidecar(const std::string& path) {
 	}
 	const Json* j = s.get("joypad"); if (j && j->is_int) keystat_setarcljoy((REG8)j->i);
 }
+/* <file>.arcl.pic: "ARCLPIC1", width, height (little-endian 32-bit), RGB. */
+void write_picture(const std::string& path) {
+	std::vector<UINT8> rgb; int w = 0, h = 0;
+	if (loaded_frame == frame_now() && !loaded_rgb.empty()) { rgb = loaded_rgb; w = loaded_w; h = loaded_h; }
+	else if (!capture_rgb(rgb, &w, &h)) return;
+	std::vector<UINT8> data(16);
+	memcpy(&data[0], "ARCLPIC1", 8);
+	for (int i = 0; i < 4; ++i) { data[8 + i] = (UINT8)(w >> (8 * i)); data[12 + i] = (UINT8)(h >> (8 * i)); }
+	data.insert(data.end(), rgb.begin(), rgb.end());
+	HANDLE f = CreateFile(oem_path(path + ".arcl.pic").c_str(), GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+	if (f == INVALID_HANDLE_VALUE) return;
+	DWORD put = 0; WriteFile(f, &data[0], (DWORD)data.size(), &put, NULL); CloseHandle(f);
+}
+void read_picture(const std::string& path) {
+	loaded_rgb.clear(); loaded_frame = -1;
+	HANDLE f = CreateFile(oem_path(path + ".arcl.pic").c_str(), GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+	if (f == INVALID_HANDLE_VALUE) return;
+	UINT8 head[16]; DWORD got = 0;
+	if (ReadFile(f, head, 16, &got, NULL) && got == 16 && memcmp(head, "ARCLPIC1", 8) == 0) {
+		int w = 0, h = 0;
+		for (int i = 0; i < 4; ++i) { w |= head[8 + i] << (8 * i); h |= head[12 + i] << (8 * i); }
+		if (w > 0 && h > 0 && w <= 4096 && h <= 4096) {
+			std::vector<UINT8> rgb((size_t)w * h * 3);
+			if (ReadFile(f, &rgb[0], (DWORD)rgb.size(), &got, NULL) && got == rgb.size()) {
+				loaded_rgb.swap(rgb); loaded_w = w; loaded_h = h; loaded_frame = frame_now();
+			}
+		}
+	}
+	CloseHandle(f);
+}
 void save_state_file(const std::string& path) {
 	finish_debug_frame(); /* states are always taken at a frame boundary */
 	if (statsave_save(oem_path(path).c_str()) != STATFLAG_SUCCESS) throw ToolFailure("internal", "could not save the state to " + path);
 	write_sidecar(path);
+	write_picture(path);
 }
 int load_state_file(const std::string& path) {
 	if (!file_exists(path)) throw ToolFailure("not_found", "no saved state at " + path);
@@ -473,6 +512,7 @@ int load_state_file(const std::string& path) {
 	int rc = statsave_load(oem_path(path).c_str());
 	if (rc < 0) throw ToolFailure("internal", "could not load the state from " + path);
 	read_sidecar(path);
+	read_picture(path);
 	clear_rewind_history();
 	free_run_break = BreakHit();
 	return rc;
@@ -511,6 +551,7 @@ bool rewind_frames(UINT requested, UINT* restored) {
 	if (rc < 0) return false;
 	memcpy(held_keys, entry.keys, sizeof(held_keys)); mouseif.x = entry.mouse_x; mouseif.y = entry.mouse_y; mouseif.b = entry.mouse_buttons; keystat_setarcljoy(entry.joypad);
 	InterlockedExchange(&frame_number, entry.frame);
+	loaded_frame = -1; /* no picture is kept per rewind entry; the next frame redraws */
 	while (rewind_history.size() > selected + 1) { discard_rewind_entry(rewind_history.back()); rewind_history.pop_back(); }
 	*restored = (UINT)(current - entry.frame); return true;
 }
@@ -666,7 +707,7 @@ void tool_reset(const Args&, ToolResult& r) {
 	pccore_reset();
 	for (int i = 0; i < 128; ++i) held_keys[i] = false;
 	keystat_setarcljoy(0); mouse_left = mouse_right = false; mouse_dx = mouse_dy = 0;
-	clear_rewind_history(); free_run_break = BreakHit();
+	clear_rewind_history(); free_run_break = BreakHit(); loaded_frame = -1;
 	r.payload.set("reset", jbool(true));
 }
 /* 12.9: exactly one of slot (a name) or path (a file below the working
@@ -799,7 +840,9 @@ void tool_screenshot(const Args& a, ToolResult& r) {
 	std::string path; bool save = a.string_opt("path", &path);
 	if (save) path = allowed_path(path);
 	std::vector<UINT8> rgb; int sw = 0, sh = 0;
-	if (!capture_rgb(rgb, &sw, &sh)) throw ToolFailure("internal", "could not capture the current frame");
+	bool from_state = loaded_frame == frame_now() && !loaded_rgb.empty();
+	if (from_state) { rgb = loaded_rgb; sw = loaded_w; sh = loaded_h; }
+	else if (!capture_rgb(rgb, &sw, &sh)) throw ToolFailure("internal", "could not capture the current frame");
 	if (w == 0) w = sw - x;
 	if (h == 0) h = sh - y;
 	if (x >= sw || y >= sh || w < 1 || h < 1 || x + w > sw || y + h > sh) {
@@ -824,6 +867,7 @@ void tool_screenshot(const Args& a, ToolResult& r) {
 	p.set("x", jint(x)); p.set("y", jint(y)); p.set("w", jint(w)); p.set("h", jint(h));
 	p.set("scale", jint(scale)); p.set("width", jint(ow)); p.set("height", jint(oh));
 	p.set("format", jstr("png")); p.set("bytes", jint((long long)png.size()));
+	if (from_state) p.set("picture", jstr("saved_with_state")); /* no frame has run since the load */
 	if (save) {
 		if (!file_write_all(path, png)) throw ToolFailure("internal", "could not write " + path);
 		p.set("path", jstr(path));
@@ -1142,7 +1186,7 @@ void tool_snapshot(const Args& a, ToolResult& r) {
 	else if (action == "load" || action == "restore") { int rc = load_state_file(path); if (rc) p.set("load_flags", jint(rc)); }
 	else if (action == "delete") {
 		if (!file_exists(path)) throw ToolFailure("not_found", "no snapshot named " + slot);
-		DeleteFile(oem_path(path).c_str()); DeleteFile(oem_path(path + ".arcl").c_str());
+		DeleteFile(oem_path(path).c_str()); DeleteFile(oem_path(path + ".arcl").c_str()); DeleteFile(oem_path(path + ".arcl.pic").c_str());
 	}
 	else throw arcl::bad_argument("action must be save, load, list or delete (create/restore are aliases)");
 }

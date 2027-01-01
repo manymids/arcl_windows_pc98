@@ -212,7 +212,12 @@ directory (the launcher `np21w-mcp.cmd` makes that `bin\x64\Release`);
 the same name overwrites, different names are different files, and they
 survive the process. `path` instead of `slot` saves to a file below the
 working directory. Next to each state file, `<file>.arcl` keeps the ARCL
-frame counter and the keys and joypad buttons ARCL holds. A state is always
+frame counter and the keys and joypad buttons ARCL holds, and `<file>.arcl.pic`
+keeps the picture on screen. NP2 draws its screen while a frame runs, so right
+after a load its screen buffers still show the old picture; until the next
+frame, `arcl_screenshot` returns the saved picture instead (`picture:
+"saved_with_state"` in the reply). After `arcl_rewind` the picture is
+refreshed only by the next frame. A state is always
 taken at a frame boundary: if a breakpoint left the machine inside a frame,
 the rest of that frame runs first. `arcl_load_state` of a missing slot is
 `not_found`; statsave warnings (e.g. a changed disk image) come back as
