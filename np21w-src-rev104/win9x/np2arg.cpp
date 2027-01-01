@@ -6,6 +6,7 @@
 #include "compiler.h"
 #include "np2arg.h"
 #include "dosio.h"
+#include "arcl_mcp.h"
 
 #define	MAXARG		32				//!< 最大引数エントリ数
 #define	ARG_BASE	1				//!< win32 の lpszCmdLine の場合の開始エントリ
@@ -19,7 +20,7 @@ Np2Arg Np2Arg::sm_instance;
 Np2Arg::Np2Arg()
 {
 	ZeroMemory(this, sizeof(*this));
-	m_mcpLayers = 4;
+	m_mcpLayers = 31;	// ARCL: layer bit mask, all of l0..l4
 }
 
 /**
@@ -35,6 +36,16 @@ Np2Arg::~Np2Arg()
 		free(m_lpIniFile); // np21w ver0.86 rev8
 		m_lpIniFile = NULL;
 	}
+}
+
+// ARCL: --mcp-layers value (ASCII) -> layer bit mask, -1 when it cannot be read
+static int arcl_layers_from(LPCTSTR value)
+{
+	char text[64];
+	int n = 0;
+	for (; value[n] && n < 63; n++) text[n] = (value[n] > 0 && value[n] < 0x80) ? (char)value[n] : '?';
+	text[n] = '\0';
+	return value[n] ? -1 : arcl_mcp_parse_layers(text);
 }
 
 /**
@@ -69,10 +80,10 @@ void Np2Arg::Parse()
 				LPCTSTR value = lpArg + 12;
 				m_fMcp = true;
 				if (*value == TEXT('=')) ++value;
-				if (*value) {
-					int layers = _ttoi(value);
-					if (layers >= 0 && layers <= 4) m_mcpLayers = layers;
-				}
+				// ARCL: "control,l0,l1" / "all" (also as the next argument), or the old single number 0-4;
+				// an unreadable value is reported by arcl_mcp_start() and ends the program
+				if (*value == TEXT('\0') && i + 1 < argc && arcl_layers_from(argv[i + 1]) >= 0) value = argv[++i];
+				if (*value) m_mcpLayers = arcl_layers_from(value);
 				continue;
 			}
 			switch (_totlower(lpArg[1]))
