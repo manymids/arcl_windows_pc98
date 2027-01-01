@@ -3866,6 +3866,9 @@ LRESULT CALLBACK LowLevelKeyboardProc(INT nCode, WPARAM wParam, LPARAM lParam)
  */
 static void ExecuteOneFrame_MT_EmulateThread(BOOL bDraw)
 {
+	/* ARCL: with breakpoints armed (or a stepped frame left open) the frame
+	 * runs instruction by instruction inside the ARCL layer. */
+	if (arcl_mcp_free_run_frame()) return;
 	if (recvideo_isEnabled())
 	{
 		bDraw = TRUE;
@@ -3899,9 +3902,8 @@ static void ExecuteOneFrame(BOOL bDraw)
 
 static BOOL arcl_mcp_debug_frame = FALSE;
 
-BOOL arcl_mcp_execute_instruction(BOOL *frame_completed) {
+static BOOL arcl_mcp_step_instruction(BOOL *frame_completed) {
 	if(frame_completed) *frame_completed = FALSE;
-	np2_SetUserPause(1);
 	if(!arcl_mcp_debug_frame) {
 		pccore_debug_frame_begin(TRUE);
 		arcl_mcp_debug_frame = TRUE;
@@ -3915,6 +3917,23 @@ BOOL arcl_mcp_execute_instruction(BOOL *frame_completed) {
 		if(frame_completed) *frame_completed = TRUE;
 	}
 	return TRUE;
+}
+
+BOOL arcl_mcp_execute_instruction(BOOL *frame_completed) {
+	np2_SetUserPause(1);
+	return arcl_mcp_step_instruction(frame_completed);
+}
+
+BOOL arcl_mcp_execute_instruction_running(BOOL *frame_completed) {
+	return arcl_mcp_step_instruction(frame_completed);
+}
+
+BOOL arcl_mcp_debug_frame_open() {
+	return arcl_mcp_debug_frame;
+}
+
+void arcl_mcp_discard_debug_frame() {
+	arcl_mcp_debug_frame = FALSE;
 }
 
 void arcl_mcp_execute_frames(UINT frames) {

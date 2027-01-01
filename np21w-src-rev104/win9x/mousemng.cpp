@@ -5,6 +5,7 @@
 #include	"mousemng.h"
 #include    "scrnmng.h"
 #include	"np2mt.h"
+#include	"arcl_mcp.h"
 
 #include	<dinput.h>
 //#pragma comment(lib, "dinput8.lib")
@@ -115,7 +116,8 @@ UINT8 mousemng_getstat(SINT16 *x, SINT16 *y, int clear) {
 		mousemng.x = 0;
 		mousemng.y = 0;
 	}
-	return(mousemng.btn);
+	// ARCL: add the movement and buttons given through MCP (arcl_mouse)
+	return(mousemng.btn & arcl_mcp_mouse_overlay(x, y, clear));
 }
 void mousemng_setstat(SINT16 x, SINT16 y, UINT8 btn) {
 	if (mousemng.flag){

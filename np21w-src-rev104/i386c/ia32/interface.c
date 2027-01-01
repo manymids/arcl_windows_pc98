@@ -31,6 +31,7 @@
 #include "iocore.h"
 #include "dmax86.h"
 #include "bios/bios.h"
+#include "win9x/arcl_mcp.h"
 
 #include "ia32/instructions/fpu/fp.h"
 
@@ -236,6 +237,7 @@ ia32_arcl_step(void)
 		VERBOSE(("ia32: debugger step returned from unknown cause"));
 		return;
 	}
+	arcl_mcp_instruction_begin(CS_BASE + CPU_EIP);
 	exec_1step();
 	if (CPU_TRAP) {
 		CPU_DR6 |= CPU_DR6_BS;
