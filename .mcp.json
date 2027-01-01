@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "pc98": {
+      "command": "cmd",
+      "args": ["/c", ".\\np21w-mcp.cmd"]
+    }
+  }
+}

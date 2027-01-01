@@ -1,0 +1,2 @@
+# Upstream mixes CP932/UTF-8 and CRLF/LF: keep every file byte-for-byte.
+* -text

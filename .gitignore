@@ -1,0 +1,52 @@
+# Build output
+/np21w-src-rev104/bin/
+/np21w-src-rev104/obj/
+.vs/
+*.user
+*.suo
+*.pdb
+*.obj
+*.ilk
+*.log
+/tools/yasm/yasm.exe
+
+# ROM / font dumps and sound samples - never commit
+*.rom
+*.nes
+font.bmp
+font.tmp
+FONT.DAT
+RHYTHM.DAT
+2608_*.wav
+
+# Disk / CD images (only upstream's np2tool.d88 is kept)
+*.hdi
+*.hdd
+*.nhd
+*.thd
+*.vhd
+*.fdi
+*.fdd
+*.d88
+*.88d
+*.xdf
+*.hdm
+*.tfd
+*.nfd
+*.img
+*.iso
+*.cue
+*.ccd
+*.mds
+!/np21w-src-rev104/np2tool/np2tool.d88
+
+# Emulator runtime data
+arcl-audio/
+arcl-rewind/
+arcl-states/
+*.state
+np21x64w.ini
+
+# Local tool settings
+.claude/
+.vscode/
