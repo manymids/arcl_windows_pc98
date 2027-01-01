@@ -119,7 +119,7 @@ std::deque<RewindEntry> rewind_history;
 /* Default kept at 120: one statsave per MCP-driven frame, which is what makes
  * arcl_run slow (README).  Capture only reads the machine, so frame counts and
  * frames_used are not affected; changing the default is the owner's call. */
-size_t rewind_capacity = 120;
+size_t rewind_capacity = 0; /* 0: no per-frame capture until arcl_rewind configure turns it on (owner's decision, 2027-01-01) */
 bool rewind_loading = false;
 
 /* NP2 renders the picture while a frame runs, so right after a state load
@@ -976,8 +976,8 @@ void tool_mount(const Args& a, ToolResult& r) {
 	put_mount_list(p);
 }
 
-/* ARCL v0.6 open point 2: register values are "0x..." lower-case strings like
- * addresses (current proposal); arcl_write_registers accepts an integer too. */
+/* ARCL v0.6 12.4: register values are "0x..." lower-case strings like
+ * addresses; arcl_write_registers takes an integer or a hex string. */
 void put_registers(Json& p) {
 	p.set("eax", jstr(hex(CPU_EAX, 8))); p.set("ebx", jstr(hex(CPU_EBX, 8))); p.set("ecx", jstr(hex(CPU_ECX, 8))); p.set("edx", jstr(hex(CPU_EDX, 8)));
 	p.set("esi", jstr(hex(CPU_ESI, 8))); p.set("edi", jstr(hex(CPU_EDI, 8))); p.set("ebp", jstr(hex(CPU_EBP, 8))); p.set("esp", jstr(hex(CPU_ESP, 8)));
@@ -1085,12 +1085,13 @@ void tool_breakpoint(const Args& a, ToolResult& r) {
 	for (size_t i = 0; i < breakpoints.size(); ++i) list.push(breakpoint_json(breakpoints[i]));
 	p.set("breakpoints", list);
 }
-/* ARCL v0.6 open point 4: break reports carry the exact PC here.  Execution is
+/* ARCL v0.6 12.10: break reports carry the exact PC here.  Execution is
  * single-stepped whenever breakpoints are armed; the PC is the linear address
  * (CS base + EIP) taken by ia32_arcl_step at the start of the instruction.
  * Exec breaks stop before the instruction, watchpoints right after the
  * instruction that made the access.  (An interrupt accepted at that boundary
- * runs first; its handler's first instruction is then the one reported.) */
+ * runs first; its handler's first instruction is then the one reported.)
+ * These limits are documented in ARCL_MCP.md, as 12.10 asks. */
 void tool_step(const Args& a, ToolResult& r) {
 	long long count = a.integer("count", 1, 1, 100000);
 	LONG before = frame_now();
@@ -1259,7 +1260,7 @@ const ToolDef TOOL_DEFS[] = {
 {LAYER_L3, tool_gdc, R"J({"name":"pc98_gdc","description":"Machine-specific (pc98) Observation, L3. Detailed uPD7220 GDC state.","inputSchema":{"type":"object","properties":{}}})J"},
 {LAYER_L3, tool_egc, R"J({"name":"pc98_egc","description":"Machine-specific (pc98) Observation, L3. Detailed EGC state.","inputSchema":{"type":"object","properties":{}}})J"},
 {LAYER_L4, tool_snapshot, R"J({"name":"arcl_snapshot","description":"Common (arcl) Control, L4. Save, load, list or delete named experiment snapshots (arcl-snapshots/).","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["save","load","list","delete"]},"slot":{"type":"string"}},"required":["action"]}})J"},
-{LAYER_L4, tool_rewind, R"J({"name":"arcl_rewind","description":"Common (arcl) Control, L4. Rewind the MCP-driven frame-history ring; configure its capacity (0 turns per-frame capture off, which makes arcl_run much faster), clear it, or read its status.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["rewind","configure","clear","status"]},"frames":{"type":"integer","minimum":1},"capacity":{"type":"integer","minimum":0,"maximum":600}}}})J"},
+{LAYER_L4, tool_rewind, R"J({"name":"arcl_rewind","description":"Common (arcl) Control, L4. Rewind the MCP-driven frame-history ring; configure its capacity (default 0: no per-frame capture; a capacity of 1-600 turns capture on and saves a state to disk every frame, which makes arcl_run much slower), clear it, or read its status.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["rewind","configure","clear","status"]},"frames":{"type":"integer","minimum":1},"capacity":{"type":"integer","minimum":0,"maximum":600}}}})J"},
 {LAYER_L4, tool_speed, R"J({"name":"arcl_speed","description":"Common (arcl) Control, L4. Get or set the continuous-run speed in percent of real time; fixed-frame tools are not affected.","inputSchema":{"type":"object","properties":{"percent":{"type":"integer","minimum":1,"maximum":8000}}}})J"},
 };
 const size_t TOOL_COUNT = sizeof(TOOL_DEFS) / sizeof(TOOL_DEFS[0]);
@@ -1446,8 +1447,8 @@ extern "C" UINT8 arcl_mcp_mouse_overlay(SINT16 *x, SINT16 *y, int clear) {
 	if (mouse_right) mask &= (UINT8)~0x20;  /* uPD8255A_RIGHTBIT */
 	return mask;
 }
-/* ARCL v0.6 open point 1: a breakpoint hit while free running (arcl_resume)
- * stops the machine like a debugger (current proposal).  While breakpoints are
+/* ARCL v0.6 12.3: a breakpoint hit while free running (arcl_resume) stops the
+ * machine like a debugger.  While breakpoints are
  * armed, free-running frames are executed instruction by instruction here; a
  * hit pauses the emulator, and arcl_status / arcl_pause report it as
  * stop_reason "breakpoint" with break{...}. */
