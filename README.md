@@ -59,6 +59,7 @@ AI エージェントから操作・観測するための MCP サーバ機能 (A
 - `--mcp` はすべてのレイヤ(Control と L0〜L4)を有効にします。
   `--mcp-layers=control,l0,l1` のように、他機種の ARCL と同じカンマ区切りで選べます(`all` も可)。
   旧形式の数字ひとつ(`--mcp-layers=2` = L0〜L2)も使えます。読めない値を渡すと標準エラーに理由を出して終了します。
+- MCP クライアントが接続(標準入力)を閉じると、エミュレータも終了します。
 - 応答は JSON(テキストブロックと `structuredContent`)で、失敗は `isError` と `error.code` で返します。
   どの応答にも `machine` `frame` `state` `running` が付きます。
 - `arcl_key` のキーは名前で指定します(大文字小文字は区別しません。例: `return` `space` `f1` `stop` `copy` `nfer` `xfer` `kana` `grph` `vf1`)。

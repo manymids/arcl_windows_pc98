@@ -1378,6 +1378,10 @@ Pc98Backend backend;
 
 /* ---------------------------------------------------------------- stdio */
 
+/* The client closed its end of stdin.  Set only for a real end of file, not for
+ * a stdin that was never there (--mcp started by hand, without a pipe). */
+bool stdin_closed = false;
+
 /* Reads one line.  A line over the limit is skipped to its end and reported
  * through *too_long (the caller answers -32700 and carries on). */
 bool read_stdio_line(std::string& line, bool* too_long) {
@@ -1387,7 +1391,11 @@ bool read_stdio_line(std::string& line, bool* too_long) {
 	for (;;) {
 		char c;
 		DWORD count = 0;
-		if (!ReadFile(input, &c, 1, &count, NULL) || count == 0) return !line.empty() || *too_long;
+		const BOOL ok = ReadFile(input, &c, 1, &count, NULL);
+		if (!ok || count == 0) {
+			stdin_closed = ok || GetLastError() == ERROR_BROKEN_PIPE || GetLastError() == ERROR_HANDLE_EOF;
+			return !line.empty() || *too_long;
+		}
 		if (c == '\n') return true;
 		if (*too_long) continue;
 		if (c != '\r') line += c;
@@ -1412,6 +1420,9 @@ unsigned __stdcall server_main(void*) {
 		if (!request->reply.empty()) write_stdio_line(request->reply);
 		delete request;
 	}
+	/* The client is gone and nothing else can drive this instance: leave
+	 * through the normal exit path, without the "really quit?" dialog. */
+	if (server_running && stdin_closed) PostMessage(g_hWndMain, WM_NP2CMD, 0, NP2CMD_EXIT);
 	return 0;
 }
 } /* namespace */

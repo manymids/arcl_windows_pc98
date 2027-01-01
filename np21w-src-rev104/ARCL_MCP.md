@@ -7,6 +7,8 @@ common spec **v0.6** (`arcl_common_spec.md`, chapter 12 "unified profile");
 
 The emulator opens its normal window and begins paused, so an agent can use
 the deterministic Observe → Think → Act loop without waiting for host time.
+When the client closes stdin, the emulator finishes the request it is working
+on and exits.
 
 ```json
 {
