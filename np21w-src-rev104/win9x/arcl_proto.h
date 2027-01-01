@@ -303,13 +303,15 @@ public:
 	bool has(const char* key) const { const Json* v = raw(key); return v && !v->is_null(); }
 
 	/* Integer argument: JSON integer (an integral number such as 5.0 also
-	 * counts).  Anything else is a -32602; outside [lo, hi] is bad_argument. */
+	 * counts).  Anything else is a -32602; outside [lo, hi] is bad_argument,
+	 * except for more `frames` than a call may run, which is limit_exceeded. */
 	bool integer_opt(const char* key, long long lo, long long hi, long long* out) const {
 		const Json* v = raw(key);
 		if (!v || v->is_null()) return false;
 		if (v->type != Json::NUM || !v->is_int) throw wrong_type(key, "an integer");
 		if (v->i < lo || v->i > hi) {
 			char b[160]; snprintf(b, sizeof(b), "'%s' must be between %lld and %lld (got %lld)", key, lo, hi, v->i);
+			if (v->i > hi && !strcmp(key, "frames")) throw ToolFailure("limit_exceeded", b);
 			throw bad_argument(b);
 		}
 		*out = v->i; return true;
@@ -323,6 +325,13 @@ public:
 		if (!v || v->is_null()) return def;
 		if (v->type != Json::BOOL) throw wrong_type(key, "a boolean");
 		return v->b;
+	}
+	/* Interval argument: a number, or a boolean where true is `on` and false 0. */
+	long long interval(const char* key, long long on, long long hi) const {
+		const Json* v = raw(key);
+		if (v && v->type == Json::BOOL) return v->b ? on : 0;
+		if (v && !v->is_null() && (v->type != Json::NUM || !v->is_int)) throw wrong_type(key, "an integer or a boolean");
+		return integer(key, 0, 0, hi);
 	}
 	bool string_opt(const char* key, std::string* out) const {
 		const Json* v = raw(key);

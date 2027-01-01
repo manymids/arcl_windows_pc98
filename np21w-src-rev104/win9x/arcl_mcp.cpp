@@ -112,6 +112,7 @@ struct RewindEntry {
 	LONG frame;
 	std::string path;
 	bool keys[128];
+	bool mouse_left, mouse_right; long mouse_dx, mouse_dy; /* held or waiting, by arcl_mouse */
 	SINT16 mouse_x, mouse_y;
 	UINT8 mouse_buttons, joypad;
 };
@@ -409,11 +410,18 @@ TypeResult type_text(const std::string& text, UINT hold) {
 	for (size_t i = 0; i < text.size(); ++i) if ((unsigned char)text[i] >= 0x80) { ascii_only = false; break; }
 	if (!ascii_only && np2oscfg.knjpaste) {
 		if (!arcl_mcp_queue_utf8_text(text.c_str())) throw ToolFailure("busy", "the auto-key queue is busy or the text cannot be converted to Shift-JIS");
-		LONG before = frame_now(); UINT guard = 0;
-		while (arcl_mcp_utf8_text_pending() && guard < 36000) { arcl_mcp_execute_frames(1); ++guard; }
-		if (arcl_mcp_utf8_text_pending()) throw ToolFailure("limit_exceeded", "the text was still being typed after 36000 frames");
+		/* A program that reads no keys would keep us here: once the queue has not
+		 * moved for a while, the rest of the text is dropped. */
+		const UINT STUCK = 600;
+		LONG before = frame_now(); UINT guard = 0, still = 0; int at = arcl_mcp_utf8_text_progress();
+		while (arcl_mcp_utf8_text_pending() && guard < 36000 && still < STUCK) {
+			arcl_mcp_execute_frames(1); ++guard; ++still;
+			if (arcl_mcp_utf8_text_progress() != at) { at = arcl_mcp_utf8_text_progress(); still = 0; }
+		}
+		if (arcl_mcp_utf8_text_pending()) r.dropped = arcl_mcp_utf8_text_cancel();
 		arcl_mcp_execute_frames(2); /* let the keyboard controller drain */
 		r.frames = (UINT)(frame_now() - before); r.typed = utf8_chars(text); r.kanji = true;
+		r.typed -= r.dropped < r.typed ? r.dropped : r.typed;
 		return r;
 	}
 	struct Stroke { int code; bool shift; };
@@ -451,6 +459,8 @@ void write_sidecar(const std::string& path) {
 	s.set("frame", jint(frame_now()));
 	Json keys = Json::array(); for (int i = 0; i < 128; ++i) if (held_keys[i]) keys.push(jint(i));
 	s.set("keys", keys); s.set("joypad", jint(keystat_getarcljoy()));
+	s.set("mouse_buttons", jint((mouse_left ? 1 : 0) | (mouse_right ? 2 : 0)));
+	s.set("mouse_dx", jint(mouse_dx)); s.set("mouse_dy", jint(mouse_dy));
 	std::string text = arcl::json_dump(s);
 	HANDLE h = CreateFile(oem_path(path + ".arcl").c_str(), GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
 	if (h == INVALID_HANDLE_VALUE) return;
@@ -469,6 +479,9 @@ void read_sidecar(const std::string& path) {
 		for (size_t i = 0; i < k->arr.size(); ++i) { if (k->arr[i].is_int && k->arr[i].i >= 0 && k->arr[i].i < 128) held_keys[k->arr[i].i] = true; }
 	}
 	const Json* j = s.get("joypad"); if (j && j->is_int) keystat_setarcljoy((REG8)j->i);
+	const Json* b = s.get("mouse_buttons"); if (b && b->is_int) { mouse_left = (b->i & 1) != 0; mouse_right = (b->i & 2) != 0; }
+	const Json* dx = s.get("mouse_dx"); if (dx && dx->is_int) mouse_dx = (long)dx->i;
+	const Json* dy = s.get("mouse_dy"); if (dy && dy->is_int) mouse_dy = (long)dy->i;
 }
 /* <file>.arcl.pic: "ARCLPIC1", width, height (little-endian 32-bit), RGB. */
 void write_picture(const std::string& path) {
@@ -530,6 +543,7 @@ void capture_rewind_frame() {
 	RewindEntry entry = {}; entry.frame = frame; entry.path = slot_path("arcl-rewind", slot);
 	if (statsave_save(oem_path(entry.path).c_str()) != STATFLAG_SUCCESS) return;
 	memcpy(entry.keys, held_keys, sizeof(entry.keys)); entry.mouse_x = mouseif.x; entry.mouse_y = mouseif.y; entry.mouse_buttons = mouseif.b; entry.joypad = keystat_getarcljoy();
+	entry.mouse_left = mouse_left; entry.mouse_right = mouse_right; entry.mouse_dx = mouse_dx; entry.mouse_dy = mouse_dy;
 	rewind_history.push_back(entry);
 	while (rewind_history.size() > rewind_capacity) { discard_rewind_entry(rewind_history.front()); rewind_history.pop_front(); }
 }
@@ -550,6 +564,7 @@ bool rewind_frames(UINT requested, UINT* restored) {
 	rewind_loading = true; int rc = statsave_load(oem_path(entry.path).c_str()); rewind_loading = false;
 	if (rc < 0) return false;
 	memcpy(held_keys, entry.keys, sizeof(held_keys)); mouseif.x = entry.mouse_x; mouseif.y = entry.mouse_y; mouseif.b = entry.mouse_buttons; keystat_setarcljoy(entry.joypad);
+	mouse_left = entry.mouse_left; mouse_right = entry.mouse_right; mouse_dx = entry.mouse_dx; mouse_dy = entry.mouse_dy;
 	InterlockedExchange(&frame_number, entry.frame);
 	loaded_frame = -1; /* no picture is kept per rewind entry; the next frame redraws */
 	while (rewind_history.size() > selected + 1) { discard_rewind_entry(rewind_history.back()); rewind_history.pop_back(); }
@@ -761,6 +776,7 @@ void tool_type(const Args& a, ToolResult& r) {
 	p.set("frames_used", jint(t.frames));
 	if (t.frames) p.set("stop_reason", jstr("frames"));
 	if (t.kanji) p.set("method", jstr("kanji_paste"));
+	if (t.kanji && t.dropped) p.set("note", jstr("the program stopped taking keys, so the rest of the text was dropped"));
 	else if (t.dropped) p.set("note", jstr("characters without a PC-98 key were dropped; non-ASCII text needs the Kanji-paste (knjpaste) setting"));
 }
 void tool_mouse(const Args& a, ToolResult& r) {
@@ -836,7 +852,7 @@ void tool_screenshot(const Args& a, ToolResult& r) {
 	long long x = a.integer("x", 0, 0, 8191), y = a.integer("y", 0, 0, 8191);
 	long long w = a.integer("w", 0, 0, 8192), h = a.integer("h", 0, 0, 8192);
 	long long scale = a.integer("scale", 1, 1, 16);
-	bool grid = a.boolean("grid", false), inl = a.boolean("inline", true);
+	long long grid = a.interval("grid", 8, 8192); bool inl = a.boolean("inline", true);
 	std::string path; bool save = a.string_opt("path", &path);
 	if (save) path = allowed_path(path);
 	std::vector<UINT8> rgb; int sw = 0, sh = 0;
@@ -857,7 +873,7 @@ void tool_screenshot(const Args& a, ToolResult& r) {
 		UINT8* dst = &out[(size_t)(oy * ow) * 3];
 		for (long long ox = 0; ox < ow; ++ox) {
 			const UINT8* s = src + (size_t)(x + ox / scale) * 3;
-			if (grid && scale >= 2 && (ox % (8 * scale) == 0 || oy % (8 * scale) == 0)) { dst[ox * 3] = dst[ox * 3 + 1] = dst[ox * 3 + 2] = 0; }
+			if (grid > 0 && scale >= 2 && (ox % (grid * scale) == 0 || oy % (grid * scale) == 0)) { dst[ox * 3] = dst[ox * 3 + 1] = dst[ox * 3 + 2] = 0; }
 			else { dst[ox * 3] = s[0]; dst[ox * 3 + 1] = s[1]; dst[ox * 3 + 2] = s[2]; }
 		}
 	}
@@ -1179,10 +1195,10 @@ void tool_snapshot(const Args& a, ToolResult& r) {
 		return;
 	}
 	std::string slot;
-	if (!a.string_opt("slot", &slot) && !a.string_opt("name", &slot) && !a.string_opt("snapshot_name", &slot)) throw arcl::bad_argument("'slot' (a name) is required");
-	if (!arcl::valid_slot_name(slot)) throw arcl::bad_argument("slot must be 1..64 characters of A-Z a-z 0-9 _ -");
+	if (!a.string_opt("name", &slot) && !a.string_opt("slot", &slot) && !a.string_opt("snapshot_name", &slot)) throw arcl::bad_argument("'name' is required");
+	if (!arcl::valid_slot_name(slot)) throw arcl::bad_argument("name must be 1..64 characters of A-Z a-z 0-9 _ -");
 	std::string path = slot_path("arcl-snapshots", slot);
-	p.set("slot", jstr(slot)); p.set("path", jstr(path));
+	p.set("name", jstr(slot)); p.set("slot", jstr(slot)); p.set("path", jstr(path));
 	if (action == "save" || action == "create") save_state_file(path);
 	else if (action == "load" || action == "restore") { int rc = load_state_file(path); if (rc) p.set("load_flags", jint(rc)); }
 	else if (action == "delete") {
@@ -1230,11 +1246,11 @@ const ToolDef TOOL_DEFS[] = {
 {LAYER_CONTROL, tool_reset, R"J({"name":"arcl_reset","description":"Common (arcl) Control. Reset the PC-98 and release ARCL-held input. The frame counter keeps counting.","inputSchema":{"type":"object","properties":{}}})J"},
 {LAYER_CONTROL, tool_save_state, R"J({"name":"arcl_save_state","description":"Common (arcl) Control. Save the whole machine to a named persistent slot (arcl-states/<slot>.state) or to a path below the working directory; the same name overwrites. Give slot or path.","inputSchema":{"type":"object","properties":{"slot":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,64}$"},"path":{"type":"string"}}}})J"},
 {LAYER_CONTROL, tool_load_state, R"J({"name":"arcl_load_state","description":"Common (arcl) Control. Load a state saved by arcl_save_state (slot or path); restores the frame counter too.","inputSchema":{"type":"object","properties":{"slot":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,64}$"},"path":{"type":"string"}}}})J"},
-{LAYER_L0, tool_screenshot, R"J({"name":"arcl_screenshot","description":"Common (arcl) Observation, L0. Capture the PC-98 frame as a PNG image block; optional crop (x, y, w, h), nearest-neighbour scale 1-16, 8-pixel grid, and path to also save the PNG below the working directory.","inputSchema":{"type":"object","properties":{"x":{"type":"integer","minimum":0},"y":{"type":"integer","minimum":0},"w":{"type":"integer","minimum":1},"h":{"type":"integer","minimum":1},"scale":{"type":"integer","minimum":1,"maximum":16},"grid":{"type":"boolean"},"path":{"type":"string"},"inline":{"type":"boolean"}}}})J"},
+{LAYER_L0, tool_screenshot, R"J({"name":"arcl_screenshot","description":"Common (arcl) Observation, L0. Capture the PC-98 frame as a PNG image block; optional crop (x, y, w, h), nearest-neighbour scale 1-16, grid lines every `grid` source pixels (true = 8; needs scale 2 or more), and path to also save the PNG below the working directory.","inputSchema":{"type":"object","properties":{"x":{"type":"integer","minimum":0},"y":{"type":"integer","minimum":0},"w":{"type":"integer","minimum":1},"h":{"type":"integer","minimum":1},"scale":{"type":"integer","minimum":1,"maximum":16},"grid":{"type":["integer","boolean"],"minimum":0},"path":{"type":"string"},"inline":{"type":"boolean"}}}})J"},
 {LAYER_L0, tool_audio_record, R"J({"name":"arcl_audio_record","description":"Common (arcl) Observation, L0. Advance `frames` frames while recording the mixer output to a WAV in arcl-audio/; returns frames_used, peak, rms, silent, first_sound_sample, rate, samples, path.","inputSchema":{"type":"object","properties":{"frames":{"type":"integer","minimum":1,"maximum":36000},"path":{"type":"string"},"silence_threshold":{"type":"integer","minimum":0,"maximum":32767}},"required":["frames"]}})J"},
 {LAYER_L0, tool_input_state, R"J({"name":"arcl_input_state","description":"Common (arcl) Observation, L0. Keys held by ARCL (canonical names), joypad buttons held per port, mouse buttons and pending movement.","inputSchema":{"type":"object","properties":{}}})J"},
 {LAYER_L0, tool_key, R"J({"name":"arcl_key","description":"Common (arcl) Action, L0. Press, release or tap a PC-98 key by name (case-insensitive): a-z 0-9 return space escape backspace tab shift ctrl up down left right home insert delete f1-f10 minus caret backslash at leftbracket rightbracket semicolon colon comma period slash underscore, PC-98 extras stop copy nfer xfer kana grph caps help rollup rolldown vf1-vf5 (alias f11-f15) kp0-kp9 and more. tap holds exactly `frames` frames.","inputSchema":{"type":"object","properties":{"key":{"type":["string","integer"]},"action":{"type":"string","enum":["press","release","tap"]},"frames":{"type":"integer","minimum":1,"maximum":36000}},"required":["key","action"]}})J"},
-{LAYER_L0, tool_type, R"J({"name":"arcl_type","description":"Common (arcl) Action, L0. Type UTF-8 text; each ASCII character is held `frames` frames (default 1). Non-ASCII text uses the Kanji-paste setting, otherwise it is dropped. Returns typed, dropped, frames_used.","inputSchema":{"type":"object","properties":{"text":{"type":"string"},"frames":{"type":"integer","minimum":1,"maximum":3600}},"required":["text"]}})J"},
+{LAYER_L0, tool_type, R"J({"name":"arcl_type","description":"Common (arcl) Action, L0. Type UTF-8 text; each ASCII character is held `frames` frames (default 1). Non-ASCII text uses the Kanji-paste setting, otherwise it is dropped; so is what the program has not taken after 600 frames without reading a key. Returns typed, dropped, frames_used.","inputSchema":{"type":"object","properties":{"text":{"type":"string"},"frames":{"type":"integer","minimum":1,"maximum":3600}},"required":["text"]}})J"},
 {LAYER_L0, tool_mouse, R"J({"name":"arcl_mouse","description":"Common (arcl) Action, L0. PC-98 bus mouse: move by dx/dy (applied from the next frame; no time passes), or press/release/tap the left or right button (tap advances `frames`).","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["move","press","release","tap"]},"dx":{"type":"integer"},"dy":{"type":"integer"},"button":{"type":"string","enum":["left","right"]},"frames":{"type":"integer","minimum":1,"maximum":36000}},"required":["action"]}})J"},
 {LAYER_L0, tool_joypad, R"J({"name":"arcl_joypad","description":"Common (arcl) Action, L0. Press, release or tap a button of the PC-98 ARCL joystick (port 0): up down left right a (trigger 1) b (trigger 2).","inputSchema":{"type":"object","properties":{"port":{"type":"integer","minimum":0,"maximum":0},"button":{"type":"string","enum":["up","down","left","right","a","b"]},"action":{"type":"string","enum":["press","release","tap"]},"frames":{"type":"integer","minimum":1,"maximum":36000}},"required":["button","action"]}})J"},
 {LAYER_L0, tool_clear_input, R"J({"name":"arcl_clear_input","description":"Common (arcl) Action, L0. Release every key, joypad button and mouse button held by ARCL.","inputSchema":{"type":"object","properties":{}}})J"},
@@ -1259,7 +1275,7 @@ const ToolDef TOOL_DEFS[] = {
 {LAYER_L3, tool_vram, R"J({"name":"arcl_vram","description":"Common (arcl) Observation, L3. Read PC-98 VRAM by physical address (default 0xa8000, the blue plane).","inputSchema":{"type":"object","properties":{"address":{"type":["integer","string"]},"length":{"type":"integer","minimum":1,"maximum":65536}}}})J"},
 {LAYER_L3, tool_gdc, R"J({"name":"pc98_gdc","description":"Machine-specific (pc98) Observation, L3. Detailed uPD7220 GDC state.","inputSchema":{"type":"object","properties":{}}})J"},
 {LAYER_L3, tool_egc, R"J({"name":"pc98_egc","description":"Machine-specific (pc98) Observation, L3. Detailed EGC state.","inputSchema":{"type":"object","properties":{}}})J"},
-{LAYER_L4, tool_snapshot, R"J({"name":"arcl_snapshot","description":"Common (arcl) Control, L4. Save, load, list or delete named experiment snapshots (arcl-snapshots/).","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["save","load","list","delete"]},"slot":{"type":"string"}},"required":["action"]}})J"},
+{LAYER_L4, tool_snapshot, R"J({"name":"arcl_snapshot","description":"Common (arcl) Control, L4. Save, load, list or delete experiment snapshots by `name` (arcl-snapshots/). create and restore are aliases of save and load, and slot of name.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["save","load","list","delete","create","restore"]},"name":{"type":"string"},"slot":{"type":"string"}},"required":["action"]}})J"},
 {LAYER_L4, tool_rewind, R"J({"name":"arcl_rewind","description":"Common (arcl) Control, L4. Rewind the MCP-driven frame-history ring; configure its capacity (default 0: no per-frame capture; a capacity of 1-600 turns capture on and saves a state to disk every frame, which makes arcl_run much slower), clear it, or read its status.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["rewind","configure","clear","status"]},"frames":{"type":"integer","minimum":1},"capacity":{"type":"integer","minimum":0,"maximum":600}}}})J"},
 {LAYER_L4, tool_speed, R"J({"name":"arcl_speed","description":"Common (arcl) Control, L4. Get or set the continuous-run speed in percent of real time; fixed-frame tools are not affected.","inputSchema":{"type":"object","properties":{"percent":{"type":"integer","minimum":1,"maximum":8000}}}})J"},
 };

@@ -102,7 +102,7 @@ listed and calling it is a -32602.
 | `arcl_step` | L2 | `count` → `instructions_used`, `frames_used`, `stop_reason` (`step`/`breakpoint`/`stopped`), `break`, `registers`, `pc` |
 | `arcl_video` / `arcl_sprites` / `arcl_palette` / `arcl_dma` / `arcl_irq` / `arcl_vram` | L3 | PC-98 hardware inspection |
 | `pc98_gdc` / `pc98_egc` | L3 | machine-specific GDC / EGC detail |
-| `arcl_snapshot` | L4 | `action` save/load/list/delete (`create`/`restore` are aliases), `slot` |
+| `arcl_snapshot` | L4 | `action` save/load/list/delete (`create`/`restore` are aliases), `name` (`slot`/`snapshot_name` are aliases) |
 | `arcl_rewind` | L4 | `action` rewind/configure/clear/status, `frames`, `capacity` 0-600 |
 | `arcl_speed` | L4 | `percent` 1-8000 |
 
@@ -167,6 +167,8 @@ half of a key), each character held `frames` frames; `\r\n` is one RETURN.
 Text with non-ASCII characters goes through NP2's Shift-JIS auto-key queue
 when the Kanji-paste setting (`knjpaste`, 1 for BASIC or 2 for FEP-less DOS)
 is on; then the reply says `method:"kanji_paste"` and `frames` is not used.
+When the program takes no key for 600 frames, the rest of the text is dropped:
+`dropped` counts it and `note` says so.
 Without that setting the non-ASCII characters are dropped and counted in
 `dropped`.
 
@@ -201,7 +203,7 @@ and the `{"op": ...}` shorthand are still accepted.
 The picture is taken from NP2's screen composer (text + graphics as displayed,
 the same source as the screen-save menu) and returned as a PNG image block;
 `inline:false` leaves the block out. `w`/`h` of 0 or absent mean "to the
-edge". `grid` draws a black line every 8 source pixels (needs `scale` ≥ 2).
+edge". `grid` draws a black line every `grid` source pixels; `true` is 8 (needs `scale` ≥ 2).
 `path` also writes the PNG; it must be inside the server's working directory
 (a relative path is taken below it; `..`, UNC and other absolute paths are
 `path_denied`). Output is limited to 4,000,000 pixels. Window-accelerator (WAB)

@@ -33,6 +33,8 @@ int arcl_mcp_parse_layers(const char *text);
  * queue. These functions are called only on the emulation thread. */
 bool arcl_mcp_queue_utf8_text(const char *utf8);
 bool arcl_mcp_utf8_text_pending();
+int arcl_mcp_utf8_text_progress();
+unsigned int arcl_mcp_utf8_text_cancel();
 void arcl_mcp_utf8_text_step();
 #endif
 

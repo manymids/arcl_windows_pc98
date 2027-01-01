@@ -3720,6 +3720,23 @@ bool arcl_mcp_utf8_text_pending() {
 	return autokey_sendbufferlen > 0;
 }
 
+/* Bytes of the text sent so far; it stands still while the guest takes no keys. */
+int arcl_mcp_utf8_text_progress() {
+	return autokey_sendbufferpos;
+}
+
+/* Gives up the rest of the text. Returns how many characters that is. */
+unsigned int arcl_mcp_utf8_text_cancel() {
+	unsigned int left = 0;
+	for (int i = autokey_sendbufferpos; i < autokey_sendbufferlen; ++i, ++left) {
+		const UINT8 c = (UINT8)autokey_sendbuffer[i];
+		if ((0x81 <= c && c <= 0x9f) || 0xe0 <= c) ++i; /* Shift-JIS lead byte */
+	}
+	autokey_sendbufferpos = autokey_sendbufferlen;
+	if (autokey_sendbufferlen > 0) autoSendKey(TRUE); /* ends the Kanji mode and frees the text */
+	return left;
+}
+
 void arcl_mcp_utf8_text_step() {
 	if (autokey_sendbufferlen > 0) autoSendKey(TRUE);
 }
