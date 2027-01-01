@@ -64,8 +64,8 @@ Outputs are `"0x"` + lower-case hex. Byte strings are the field `data`,
 lower-case hex without spaces, for both reading and writing (`data_hex` is
 accepted on input).
 
-Register values are `"0x..."` strings too (open point 2 of v0.6, current
-proposal); `arcl_write_registers` accepts an integer or such a string.
+Register values are `"0x..."` lower-case strings too (12.4, decided
+2027-01-01); `arcl_write_registers` accepts an integer or such a string.
 
 ## Tools
 
@@ -234,14 +234,14 @@ Exec breaks stop before the instruction; watchpoints stop after the
 instruction that made the access. On a hit, `break` is
 `{id, type, pc, address, size, value, is_write, description}`:
 `pc` is the linear address of the instruction, taken by `ia32_arcl_step` when
-the instruction starts (open point 4: exact; if an interrupt is accepted at that
+the instruction starts (exact; if an interrupt is accepted at that
 boundary, its handler's first instruction is the one reported); `size` is
 the access size; `value` is read after the instruction from plain RAM
 (conventional memory, extended memory) and is `null` for device memory and
 exec breaks. Run, step and resume do not re-check an exec breakpoint on the very
 first instruction, so a machine stopped on one can move on.
 
-Free running (open point 1, current proposal): after `arcl_resume` with
+Free running (12.3, decided 2027-01-01): after `arcl_resume` with
 breakpoints set, a hit pauses the machine like a debugger; `arcl_status` and
 `arcl_pause` then report `stop_reason:"breakpoint"` and `break` until the next
 run, step or resume. This runs every frame instruction by instruction, so it
@@ -271,9 +271,11 @@ does not accept a path, recurse, or expose other host directories.
 
 `arcl_rewind` keeps a bounded on-disk ring of states, one per frame advanced by
 MCP tools (`arcl-rewind/`, deleted when the server exits, on reset/load, or when
-entries are evicted). The default capacity is 120, which saves a state to disk
-every frame and makes `arcl_run` slow; `{"action":"configure","capacity":0}`
-turns capture off. Capture only reads the machine, so frame counts are not
+entries are evicted). The default capacity is 0: nothing is captured and
+`arcl_run` runs at full speed. `{"action":"configure","capacity":120}` (1-600)
+turns capture on; it then saves a state to disk every frame, which makes
+`arcl_run` much slower, and `rewind` can go back at most that many frames.
+`{"action":"configure","capacity":0}` turns it off again. Capture only reads the machine, so frame counts are not
 affected. `rewind` with `frames` restores CPU, devices, frame counter and ARCL
 input state, then discards the abandoned future. `arcl_speed` sets the
 continuous-run `percent` (1-8000); it never changes how many frames the
