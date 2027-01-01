@@ -5,7 +5,7 @@
 
 ## ルートの LICENSE(BSD 3-Clause, manymids)が適用されるもの
 
-- `np21w-src-rev104/win9x/arcl_mcp.cpp`, `arcl_mcp.h`
+- `np21w-src-rev104/win9x/arcl_mcp.cpp`, `arcl_mcp.h`, `arcl_proto.h`
 - `np21w-src-rev104/win9x/atlbase.h`, `afxres.h`(ATL/MFC なしでビルドするための自作の互換ヘッダ)
 - `np21w-src-rev104/ARCL_MCP.md`, `ARCL_IMPLEMENTATION_PLAN.md`
 - `arcl_common_spec.md`、ルートのファイル、`tools/`
@@ -37,7 +37,7 @@
 - `i386c/cpumem.c`, `i386c/ia32/cpu.h`, `i386c/ia32/interface.c`
 - `keystat.c`, `keystat.h`, `pccore.c`, `pccore.h`
 - `sound/sound.c`
-- `win9x/np2.cpp`, `win9x/np2arg.cpp`, `win9x/np2arg.h`
+- `win9x/np2.cpp`, `win9x/np2arg.cpp`, `win9x/np2arg.h`, `win9x/mousemng.cpp`
 - `win9x/np21vs2019.vcxproj`, `win9x/np21vs2019.vcxproj.filters`, `win9x/x64/vs2010/x64.props`
 
 本家の `.gitignore` と、`np2tool/` 以下のビルド済みフロッピーイメージ(`*.hdm`、6 個)は含めていません。

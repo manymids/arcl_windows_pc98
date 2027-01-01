@@ -15,6 +15,7 @@ AI エージェントから操作・観測するための MCP サーバ機能 (A
 - メモリ、レジスタ、逆アセンブル、ブレークポイント、GDC / EGC などの観測
 
 詳細は [ARCL_MCP.md](np21w-src-rev104/ARCL_MCP.md)、共通仕様は [arcl_common_spec.md](arcl_common_spec.md) を参照してください。
+共通仕様 v0.6 の統合型(12 章)に合わせてあり、`arcl_status` は `"arcl_spec": "0.6"` を返します。
 
 ## BIOS・ROM・ソフトウェアについて
 
@@ -52,6 +53,20 @@ AI エージェントから操作・観測するための MCP サーバ機能 (A
   }
 }
 ```
+
+### 起動オプションと v0.6 での変更点
+
+- `--mcp` はすべてのレイヤ(Control と L0〜L4)を有効にします。
+  `--mcp-layers=control,l0,l1` のように、他機種の ARCL と同じカンマ区切りで選べます(`all` も可)。
+  旧形式の数字ひとつ(`--mcp-layers=2` = L0〜L2)も使えます。読めない値を渡すと標準エラーに理由を出して終了します。
+- 応答は JSON(テキストブロックと `structuredContent`)で、失敗は `isError` と `error.code` で返します。
+  どの応答にも `machine` `frame` `state` `running` が付きます。
+- `arcl_key` のキーは名前で指定します(大文字小文字は区別しません。例: `return` `space` `f1` `stop` `copy` `nfer` `xfer` `kana` `grph` `vf1`)。
+  一覧は ARCL_MCP.md にあります。これまでのスキャンコード(0〜127 の数字)もそのまま使えます。
+- 番地は整数か `"0x…"` などの 16 進文字列です。`"1000"` のような接頭辞のない文字列はエラーになります。
+- `arcl_screenshot` は PNG の画像ブロックを返します。
+- `arcl_joypad` は `{port, button, action, frames}`、`arcl_mouse` は `{action, dx, dy, button, frames}` です(旧形式も使えます)。
+- `arcl_save_state` / `arcl_load_state` は名前付きの枠(`arcl-states/`)か、作業ディレクトリ内の `path` に保存します。フレーム番号も戻ります。
 
 ### `arcl_run` が遅いとき
 
